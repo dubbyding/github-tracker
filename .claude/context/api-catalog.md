@@ -122,7 +122,7 @@ Creates a new tenant (company) with the caller as the `owner`.
   { "id": "<uuid>", "name": "Acme Corp", "role": "owner" }
   ```
 
-- **Errors:** 400 if `name` is empty or exceeds 120 characters; 401 if unauthenticated.
+- **Errors:** 400 if `name` is empty or exceeds 100 characters (1 MB request-body cap); 401 if unauthenticated.
 
   Frontend type: `MeTenant` (`frontend/src/lib/api.ts`).
 

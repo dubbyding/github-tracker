@@ -22,8 +22,8 @@ backend/
   internal/queue/     queue.go — go-redis client (Queue, New, Ping, Close)
   internal/tenancy/   tenancy.go — users/tenants/memberships repository (UpsertUser, CreateTenant, MembershipsForUser, GetMembership)
   internal/session/   session.go — Redis-backed opaque session store (NewStore, Create, UserID, Delete)
-  internal/githubauth/ provider.go — GitHub OAuth provider (exchange code→token, fetch /user + /user/emails)
-  internal/auth/      handlers.go — login, callback, logout HTTP handlers; middleware.go — RequireUser middleware; me.go — GET /api/me; tenants.go — POST /api/tenants
+  internal/githubauth/ githubauth.go — GitHub OAuth provider (exchange code→token, fetch /user + /user/emails)
+  internal/auth/      auth.go (Handler, interfaces, cookies) — oauth.go (login/callback/logout) — middleware.go (RequireUser) — api.go (/api/me, /api/tenants)
   migrations/         SQL migration files (golang-migrate; 000001_init, 000002_tenancy)
   Makefile            check / fmt / vet / lint / test / run / build / tidy / compose-up / migrate-up
   go.mod              module + Go version + deps
@@ -93,23 +93,23 @@ Repository for the three tenancy entities (backed by Postgres via migration `000
 
 ### `internal/githubauth`
 
-GitHub OAuth provider. Stateless — given credentials, it drives the GitHub OAuth 2.0 exchange.
+GitHub OAuth provider. Stateless — given credentials, it drives the GitHub OAuth 2.0 exchange. `Provider` is an interface; `OAuth` is the real implementation (endpoints injectable via `WithEndpoint` for tests).
 
-- `New(clientID, clientSecret, redirectURL string) *Provider` — constructor.
-- `AuthURL(state string) string` — builds the GitHub authorization URL with `repo` + `user:email` scopes.
-- `Exchange(ctx, code string) (GitHubUser, error)` — exchanges the code for a token, then calls `GET /user` and `GET /user/emails` to populate `GitHubUser{ID, Login, Name, Email, AvatarURL}`.
+- `New(clientID, clientSecret, redirectURL string, opts ...Option) *OAuth` — constructor.
+- `(o *OAuth) AuthCodeURL(state string) string` — builds the GitHub authorize URL with `read:user` + `user:email` scopes.
+- `(o *OAuth) Exchange(ctx, code string) (tenancy.GitHubIdentity, error)` — exchanges the code for a token, then calls `GET /user` (and `GET /user/emails` if the profile email is private) to populate `tenancy.GitHubIdentity{ID, Login, Name, Email, AvatarURL}`.
 
 ### `internal/auth`
 
-HTTP handlers and middleware for the auth flow and authenticated API routes.
+HTTP handlers + session middleware. `Handler` is a plain struct depending on small consumer interfaces (`sessionStore`, `userRepo`) satisfied by `*session.Store` and `*tenancy.Repo`.
 
-- `NewHandlers(provider, tenancyRepo, sessionStore, frontendURL string, cookieSecure bool) *Handlers`
-- `(h *Handlers) LoginHandler() http.HandlerFunc` — sets `ght_oauth_state` cookie; redirects to GitHub.
-- `(h *Handlers) CallbackHandler() http.HandlerFunc` — validates state, exchanges code, upserts user, creates session, sets `ght_session` cookie, redirects to `frontendURL`.
-- `(h *Handlers) LogoutHandler() http.HandlerFunc` — deletes session from Redis, clears cookie (204).
-- `(h *Handlers) MeHandler() http.HandlerFunc` — requires auth; returns `{id,login,name,email,avatarUrl,tenants}`.
-- `(h *Handlers) CreateTenantHandler() http.HandlerFunc` — requires auth; validates name (non-empty, ≤120 chars); calls `tenancy.CreateTenant`; returns 201 `{id,name,role}`.
-- `RequireUser(next http.Handler) http.Handler` — middleware; reads `ght_session` cookie, resolves `userID` from Redis; writes user ID into context; returns 401 if absent/invalid.
+- `Handler{Provider, Sessions, Users, FrontendURL, SecureCookies}` — constructed directly in `main.go` (Provider may be nil when OAuth is unconfigured → Login/Callback return 503).
+- `(h *Handler) Login(w, r)` — sets `ght_oauth_state` cookie; redirects to GitHub.
+- `(h *Handler) Callback(w, r)` — constant-time state check, exchanges code, upserts user, creates session, sets `ght_session` cookie, redirects to `FrontendURL`.
+- `(h *Handler) Logout(w, r)` — deletes session from Redis, clears cookie (204).
+- `(h *Handler) Me(w, r)` — requires auth; returns `{id,login,name,email,avatarUrl,tenants}`.
+- `(h *Handler) CreateTenant(w, r)` — requires auth; validates name (non-empty, ≤100 chars, 1 MB body cap); returns 201 `{id,name,role}`.
+- `(h *Handler) RequireUser(next http.Handler) http.Handler` — middleware; reads `ght_session`, resolves user via `session.UserID` + `tenancy.GetUser`, injects the `tenancy.User` into context; flat 401 on any failure. `UserFromContext(ctx)` reads it back.
 
 ### `internal/session`
 
