@@ -13,16 +13,18 @@ func TestLoad(t *testing.T) {
 		wantRedirect string
 		wantFrontend string
 		wantClientID string
+		wantSecure   bool
 	}{
 		{
 			name:         "all set",
-			env:          map[string]string{"DATABASE_URL": "postgres://x", "REDIS_URL": "redis://y", "ADDR": ":9000", "GITHUB_CLIENT_ID": "cid", "GITHUB_CLIENT_SECRET": "sec", "OAUTH_REDIRECT_URL": "http://x/cb", "FRONTEND_URL": "http://fe"},
+			env:          map[string]string{"DATABASE_URL": "postgres://x", "REDIS_URL": "redis://y", "ADDR": ":9000", "GITHUB_CLIENT_ID": "cid", "GITHUB_CLIENT_SECRET": "sec", "OAUTH_REDIRECT_URL": "http://x/cb", "FRONTEND_URL": "http://fe", "COOKIE_SECURE": "true"},
 			wantAddr:     ":9000",
 			wantDB:       "postgres://x",
 			wantRedis:    "redis://y",
 			wantRedirect: "http://x/cb",
 			wantFrontend: "http://fe",
 			wantClientID: "cid",
+			wantSecure:   true,
 		},
 		{
 			name:         "default addr",
@@ -33,6 +35,7 @@ func TestLoad(t *testing.T) {
 			wantRedirect: "http://localhost:8080/auth/github/callback",
 			wantFrontend: "http://localhost:5173",
 			wantClientID: "",
+			wantSecure:   false,
 		},
 		{
 			name:    "missing database url",
@@ -54,6 +57,7 @@ func TestLoad(t *testing.T) {
 			t.Setenv("GITHUB_CLIENT_SECRET", "")
 			t.Setenv("OAUTH_REDIRECT_URL", "")
 			t.Setenv("FRONTEND_URL", "")
+			t.Setenv("COOKIE_SECURE", "")
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
@@ -84,6 +88,9 @@ func TestLoad(t *testing.T) {
 			}
 			if got.GitHubClientID != tt.wantClientID {
 				t.Errorf("GitHubClientID = %q, want %q", got.GitHubClientID, tt.wantClientID)
+			}
+			if got.SecureCookies != tt.wantSecure {
+				t.Errorf("SecureCookies = %v, want %v", got.SecureCookies, tt.wantSecure)
 			}
 		})
 	}

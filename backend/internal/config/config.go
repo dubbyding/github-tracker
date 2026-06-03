@@ -15,6 +15,7 @@ type Config struct {
 	GitHubClientSecret string
 	OAuthRedirectURL   string
 	FrontendURL        string
+	SecureCookies      bool
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -35,6 +36,7 @@ func Load() (Config, error) {
 	c.GitHubClientSecret = os.Getenv("GITHUB_CLIENT_SECRET")
 	c.OAuthRedirectURL = envOr("OAUTH_REDIRECT_URL", "http://localhost:8080/auth/github/callback")
 	c.FrontendURL = envOr("FRONTEND_URL", "http://localhost:5173")
+	c.SecureCookies = os.Getenv("COOKIE_SECURE") == "true"
 	return c, nil
 }
 
