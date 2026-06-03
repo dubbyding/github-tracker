@@ -119,7 +119,7 @@ HTTP request → http.Server → ServeMux (method + path match) → handler → 
 ```
 
 - `GET /healthz`: returns `{"status":"ok","version":"<v>"}` immediately (no I/O).
-- `GET /readyz`: pings Postgres and Redis in parallel with a 3s timeout; aggregates results.
+- `GET /readyz`: pings Postgres and Redis sequentially under a shared 3s timeout; aggregates results.
 
 ## External integrations
 
