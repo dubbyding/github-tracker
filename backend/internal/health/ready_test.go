@@ -11,10 +11,11 @@ import (
 
 func TestReadiness(t *testing.T) {
 	tests := []struct {
-		name       string
-		checks     map[string]CheckFunc
-		wantStatus int
-		wantBody   map[string]string
+		name        string
+		checks      map[string]CheckFunc
+		wantStatus  int
+		wantStatusF string
+		wantBody    map[string]string
 	}{
 		{
 			name: "all ok",
@@ -22,8 +23,9 @@ func TestReadiness(t *testing.T) {
 				"db":    func(context.Context) error { return nil },
 				"redis": func(context.Context) error { return nil },
 			},
-			wantStatus: http.StatusOK,
-			wantBody:   map[string]string{"db": "ok", "redis": "ok"},
+			wantStatus:  http.StatusOK,
+			wantStatusF: "ok",
+			wantBody:    map[string]string{"db": "ok", "redis": "ok"},
 		},
 		{
 			name: "one failing",
@@ -31,8 +33,9 @@ func TestReadiness(t *testing.T) {
 				"db":    func(context.Context) error { return nil },
 				"redis": func(context.Context) error { return errors.New("down") },
 			},
-			wantStatus: http.StatusServiceUnavailable,
-			wantBody:   map[string]string{"db": "ok", "redis": "down"},
+			wantStatus:  http.StatusServiceUnavailable,
+			wantStatusF: "degraded",
+			wantBody:    map[string]string{"db": "ok", "redis": "down"},
 		},
 	}
 	for _, tt := range tests {
@@ -45,10 +48,14 @@ func TestReadiness(t *testing.T) {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
 			}
 			var body struct {
+				Status string            `json:"status"`
 				Checks map[string]string `json:"checks"`
 			}
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("decode body: %v", err)
+			}
+			if body.Status != tt.wantStatusF {
+				t.Errorf("status field = %q, want %q", body.Status, tt.wantStatusF)
 			}
 			for k, want := range tt.wantBody {
 				if body.Checks[k] != want {
