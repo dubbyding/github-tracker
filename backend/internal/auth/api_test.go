@@ -79,3 +79,17 @@ func TestCreateTenantEmptyName(t *testing.T) {
 		t.Errorf("status = %d, want 400", rec.Code)
 	}
 }
+
+func TestCreateTenantNameTooLong(t *testing.T) {
+	h, sessions, users := newTestHandler()
+	u, _ := users.UpsertUser(context.Background(), tenancyIdentity())
+	sid, _ := sessions.Create(context.Background(), u.ID)
+	body := `{"name":"` + strings.Repeat("a", 101) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/tenants", strings.NewReader(body))
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: sid})
+	rec := httptest.NewRecorder()
+	h.RequireUser(http.HandlerFunc(h.CreateTenant)).ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}

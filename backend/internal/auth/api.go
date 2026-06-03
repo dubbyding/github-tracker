@@ -6,6 +6,11 @@ import (
 	"strings"
 )
 
+const (
+	maxBodyBytes     = 1 << 20 // 1 MB cap on request bodies
+	maxTenantNameLen = 100
+)
+
 type meTenant struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -50,6 +55,7 @@ func (h *Handler) CreateTenant(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	var body struct {
 		Name string `json:"name"`
 	}
@@ -60,6 +66,10 @@ func (h *Handler) CreateTenant(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
 		http.Error(w, "name is required", http.StatusBadRequest)
+		return
+	}
+	if len(name) > maxTenantNameLen {
+		http.Error(w, "name too long", http.StatusBadRequest)
 		return
 	}
 	t, err := h.Users.CreateTenant(r.Context(), name, user.ID)

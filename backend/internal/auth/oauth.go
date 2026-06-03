@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"crypto/subtle"
 	"log/slog"
 	"net/http"
 	"time"
@@ -30,7 +31,7 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	state := r.URL.Query().Get("state")
 	c, err := r.Cookie(stateCookie)
-	if err != nil || c.Value == "" || c.Value != state {
+	if err != nil || c.Value == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(state)) != 1 {
 		http.Error(w, "invalid oauth state", http.StatusBadRequest)
 		return
 	}
