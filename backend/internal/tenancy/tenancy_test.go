@@ -1,0 +1,68 @@
+package tenancy_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/xuno/github-tracker/backend/internal/store/storetest"
+	"github.com/xuno/github-tracker/backend/internal/tenancy"
+)
+
+func TestUpsertUserAndTenant(t *testing.T) {
+	st := storetest.Fresh(t) // skips without DB
+	repo := tenancy.New(st.Pool)
+	ctx := context.Background()
+
+	u, err := repo.UpsertUser(ctx, tenancy.GitHubIdentity{
+		ID: 42, Login: "octocat", Name: "Octo Cat", Email: "octo@example.com", AvatarURL: "http://a/x.png",
+	})
+	if err != nil {
+		t.Fatalf("UpsertUser insert: %v", err)
+	}
+	if u.ID == "" || u.GitHubUserID != 42 || u.Login != "octocat" {
+		t.Fatalf("unexpected user: %+v", u)
+	}
+
+	u2, err := repo.UpsertUser(ctx, tenancy.GitHubIdentity{ID: 42, Login: "octocat2"})
+	if err != nil {
+		t.Fatalf("UpsertUser update: %v", err)
+	}
+	if u2.ID != u.ID {
+		t.Errorf("upsert changed id: %s != %s", u2.ID, u.ID)
+	}
+	if u2.Login != "octocat2" {
+		t.Errorf("login not updated: %q", u2.Login)
+	}
+
+	tn, err := repo.CreateTenant(ctx, "Acme", u.ID)
+	if err != nil {
+		t.Fatalf("CreateTenant: %v", err)
+	}
+	if tn.ID == "" || tn.Name != "Acme" {
+		t.Fatalf("unexpected tenant: %+v", tn)
+	}
+
+	ms, err := repo.MembershipsForUser(ctx, u.ID)
+	if err != nil {
+		t.Fatalf("MembershipsForUser: %v", err)
+	}
+	if len(ms) != 1 || ms[0].TenantID != tn.ID || ms[0].Role != tenancy.RoleOwner {
+		t.Fatalf("unexpected memberships: %+v", ms)
+	}
+	if ms[0].Tenant.Name != "Acme" {
+		t.Errorf("tenant name not joined: %q", ms[0].Tenant.Name)
+	}
+
+	got, err := repo.GetMembership(ctx, u.ID, tn.ID)
+	if err != nil {
+		t.Fatalf("GetMembership: %v", err)
+	}
+	if got.Role != tenancy.RoleOwner {
+		t.Errorf("role = %q, want owner", got.Role)
+	}
+
+	if _, err := repo.GetMembership(ctx, u.ID, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, tenancy.ErrNoMembership) {
+		t.Errorf("expected ErrNoMembership, got %v", err)
+	}
+}
