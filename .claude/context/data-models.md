@@ -1,30 +1,92 @@
 # Data Models
 
-> Persistent data models for github-tracker. There are none yet.
+> Persistent data models for github-tracker. Phase 2a complete: tenancy entities are live.
 
-## Current state
+## Persistence layer
 
-**No persistent data models exist.** The backend is a stateless health-check
-scaffold: the only data shape is `health.Status` (`{status, version}`), which is
-computed per request and never stored. There is no database, no ORM, and no
-migrations in the repo today.
+- **PostgreSQL** — pgx/v5 pool. SQL migrations in `backend/migrations/` (golang-migrate); run with `make migrate-up`.
+- **Redis** — go-redis/v9 client. Sessions live in Redis, not Postgres (see below).
 
-github-tracker's product intent (tracking GitHub repositories and their
-activity) implies future entities — but none have been designed or implemented.
-This file reserves the slot so the first model lands with full documentation.
+---
 
-## When you add a model, document here
+## `app_users`
 
-For each new entity, capture:
+Authenticated GitHub identities persisted at first login.
 
-- [ ] **Entity** — name and one-line purpose.
-- [ ] **Fields** — name, type, nullability, default.
-- [ ] **Relationships** — references to / from other entities (cardinality).
-- [ ] **Constraints** — uniqueness, checks, foreign keys, required fields.
-- [ ] **Indexes** — indexed columns and why (query patterns served).
-- [ ] **Migrations** — how the schema is created/altered (tool, file location).
-- [ ] **Lifecycle** — how rows are created, updated, soft/hard deleted, retained.
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `id` | `uuid` | PK, `DEFAULT gen_random_uuid()` |
+| `github_user_id` | `bigint` | NOT NULL, UNIQUE |
+| `login` | `text` | NOT NULL |
+| `name` | `text` | NOT NULL DEFAULT `''` |
+| `email` | `text` | NOT NULL DEFAULT `''` |
+| `avatar_url` | `text` | NOT NULL DEFAULT `''` |
+| `created_at` | `timestamptz` | NOT NULL DEFAULT `now()` |
+| `updated_at` | `timestamptz` | NOT NULL DEFAULT `now()` |
 
-Also: choose and record the persistence layer (DB engine, driver/library) here
-and in `services/backend.md` when the first model is introduced, and keep any
-API shapes that expose model data in sync with `api-catalog.md`.
+**Relationships:** referenced by `memberships.user_id` (ON DELETE CASCADE).
+
+**Migration:** `000002_tenancy.up.sql`
+
+---
+
+## `tenants`
+
+A company workspace. Represents a GitHub App installation (org or user account).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `id` | `uuid` | PK, `DEFAULT gen_random_uuid()` |
+| `name` | `text` | NOT NULL |
+| `github_installation_id` | `bigint` | UNIQUE, nullable |
+| `org_login` | `text` | nullable |
+| `created_at` | `timestamptz` | NOT NULL DEFAULT `now()` |
+
+**Relationships:** referenced by `memberships.tenant_id` (ON DELETE CASCADE).
+
+**Migration:** `000002_tenancy.up.sql`
+
+---
+
+## `memberships`
+
+Joins a user to a tenant with a role.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| `user_id` | `uuid` | NOT NULL, FK → `app_users(id)` ON DELETE CASCADE |
+| `tenant_id` | `uuid` | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE |
+| `role` | `text` | NOT NULL, CHECK (`'owner'`, `'admin'`, `'developer'`) |
+| `created_at` | `timestamptz` | NOT NULL DEFAULT `now()` |
+
+**Primary key:** composite `(user_id, tenant_id)`.
+
+**Indexes:** `idx_memberships_tenant ON memberships (tenant_id)` (supports tenant-scoped member lookups).
+
+**Migration:** `000002_tenancy.up.sql`
+
+---
+
+## Sessions (Redis, not Postgres)
+
+Sessions are **not** stored in Postgres. They live in Redis as:
+
+```
+session:<opaque-id>  →  <user-id (uuid string)>
+```
+
+- Key prefix: `session:` (see `internal/session`)
+- Value: user id as a plain string
+- TTL: configurable at `session.NewStore(client, ttl)` creation time; sliding expiry is **not** automatic — callers must refresh if needed
+- `ErrNotFound` is returned when the key is absent or expired
+
+---
+
+## Future entities (later phases)
+
+The following entities are planned but not yet designed or migrated:
+
+- **repositories** — tracked GitHub repos per tenant
+- **projects** — groupings of repos / workflow context
+- **flow / merge events** — GitHub webhook payloads ingested via the queue
+- **propagation records** — cross-repo dependency-propagation history

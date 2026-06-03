@@ -1,6 +1,6 @@
 # Backend Service
 
-> The Go HTTP/JSON API for github-tracker. Phase 1 complete: config, store (Postgres), queue (Redis), and readiness endpoint wired.
+> The Go HTTP/JSON API for github-tracker. Phase 2a complete: tenancy persistence (users/tenants/memberships) and Redis-backed sessions added on top of Phase 1 foundations.
 
 ## Purpose
 
@@ -18,8 +18,11 @@ backend/
   internal/config/    config.go — env loading + validation (Config struct, Load())
   internal/health/    health.go — liveness handler; ready.go — readiness handler + CheckFunc
   internal/store/     store.go — pgx Postgres connection pool (Store, New, Ping, Close)
+  internal/store/storetest/  storetest.go — drops+recreates public schema, applies all migrations; Fresh() for DB integration tests
   internal/queue/     queue.go — go-redis client (Queue, New, Ping, Close)
-  migrations/         SQL migration files (golang-migrate; 000001_init.{up,down}.sql)
+  internal/tenancy/   tenancy.go — users/tenants/memberships repository (UpsertUser, UpsertTenant, AddMember, MembershipsForUser)
+  internal/session/   session.go — Redis-backed opaque session store (NewStore, Create, Get, Delete)
+  migrations/         SQL migration files (golang-migrate; 000001_init, 000002_tenancy)
   Makefile            check / fmt / vet / lint / test / run / build / tidy / compose-up / migrate-up
   go.mod              module + Go version + deps
 ```
@@ -74,6 +77,34 @@ Bootstraps and runs the server:
 - `New(ctx, url) (*Queue, error)` — parses Redis URL, connects, and verifies connectivity.
 - `Ping(ctx) error` — satisfies `health.CheckFunc`; used by `/readyz`.
 - `Close() error` — closes the client.
+
+### `internal/tenancy`
+
+Repository for the three tenancy entities (backed by Postgres via migration `000002_tenancy`):
+
+- `UpsertUser(ctx, pool, User) (*User, error)` — inserts or updates an `app_users` row on `github_user_id` conflict.
+- `UpsertTenant(ctx, pool, Tenant) (*Tenant, error)` — inserts or updates a `tenants` row on `github_installation_id` conflict.
+- `AddMember(ctx, pool, userID, tenantID, Role) error` — inserts a `memberships` row; no-ops on conflict.
+- `MembershipsForUser(ctx, pool, userID) ([]Membership, error)` — returns all tenants + roles for a user.
+- Types: `Role` (`owner`/`admin`/`developer`), `User`, `Tenant`, `Membership`.
+
+### `internal/session`
+
+Redis-backed opaque session store. Sessions are **not** in Postgres.
+
+- `type Store struct` — holds a `*redis.Client` and a TTL.
+- `NewStore(client, ttl) *Store` — constructor.
+- `Create(ctx, userID) (sessionID string, error)` — generates a random opaque ID, stores `session:<id> → userID` with the configured TTL.
+- `Get(ctx, sessionID) (userID string, error)` — retrieves user id; returns `ErrNotFound` if absent/expired.
+- `Delete(ctx, sessionID) error` — removes the session key (logout).
+- Key format: `session:<base64url-random-id>`
+
+### `internal/store/storetest`
+
+Test helper for DB integration tests.
+
+- `Fresh(t) *store.Store` — skips the test when `TEST_DATABASE_URL` (or `DATABASE_URL`) is unset; otherwise drops and recreates the `public` schema, applies all up-migrations in order, and returns a connected `*store.Store`. Registers `t.Cleanup` to close the pool.
+- Ensures every integration test starts from an identical empty schema.
 
 ## Endpoints
 
@@ -131,9 +162,24 @@ new `internal/` package — keep external clients out of `cmd/server` and out of
 
 - Table-driven tests using `net/http/httptest` (`NewRequest` + `NewRecorder`),
   decoding the response body and asserting status/fields.
-- `internal/store` and `internal/queue` integration tests skip automatically when
-  `DATABASE_URL` / `REDIS_URL` are unset (safe for CI without infra).
+- `internal/store`, `internal/queue`, `internal/tenancy`, and `internal/session`
+  integration tests skip automatically when `DATABASE_URL`/`TEST_DATABASE_URL` /
+  `REDIS_URL` are unset (safe for CI without infra).
 - Run with `go test ./... -race -cover` (wired into `make -C backend check`).
+
+### DB integration tests
+
+DB integration tests rely on `storetest.Fresh`, which resets the shared schema between
+runs. Because of this, the full infra suite **must** run serially:
+
+```bash
+TEST_DATABASE_URL="postgres://tracker:tracker@localhost:5432/tracker_test?sslmode=disable" \
+REDIS_URL="redis://localhost:6380/0" \
+go test -p 1 ./...
+```
+
+Use a throwaway database (e.g. `tracker_test`) — never point `TEST_DATABASE_URL` at the
+dev database, as `storetest.Fresh` drops and recreates the `public` schema.
 
 ## Risks / gotchas
 
