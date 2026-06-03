@@ -27,7 +27,7 @@ components in `frontend/`.
 
 | Unit | Stack | Responsibility |
 |------|-------|----------------|
-| `backend/` | Go 1.23, stdlib `net/http` | HTTP/JSON API. Currently exposes `GET /healthz`. |
+| `backend/` | Go 1.25, stdlib `net/http` | HTTP/JSON API. Currently exposes `GET /healthz`. |
 | `frontend/` | React 18 + Vite + TypeScript + Vitest | Browser UI. Calls the backend via a central client. |
 
 Go module path: `github.com/xuno/github-tracker/backend`.

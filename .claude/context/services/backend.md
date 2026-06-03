@@ -7,7 +7,7 @@
 Serve the github-tracker REST API. Today it exposes a single health endpoint;
 it is the future home of GitHub repository/activity tracking endpoints.
 
-Module: `github.com/xuno/github-tracker/backend` (Go 1.23, stdlib only — no
+Module: `github.com/xuno/github-tracker/backend` (Go 1.25, stdlib only — no
 third-party deps in `go.mod`).
 
 ## Directory structure

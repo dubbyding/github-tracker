@@ -6,7 +6,7 @@
 
 **Architecture:** A small `config` package loads/validates env. `store` wraps a pgx pool; `queue` wraps a go-redis client; each exposes `New`, `Ping`, `Close`. `main.go` loads config, opens both, and serves `/healthz` (static) + `/readyz` (live dependency check). Integration tests skip cleanly when infra env vars are unset, so `make check` stays green without Docker.
 
-**Tech Stack:** Go 1.23, stdlib `net/http`/`log/slog`, `jackc/pgx/v5`, `redis/go-redis/v9`, `golang-migrate` (CLI, SQL files), docker-compose for local Postgres 16 + Redis 7.
+**Tech Stack:** Go 1.25, stdlib `net/http`/`log/slog`, `jackc/pgx/v5`, `redis/go-redis/v9`, `golang-migrate` (CLI, SQL files), docker-compose for local Postgres 16 + Redis 7.
 
 ---
 

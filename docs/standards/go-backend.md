@@ -1,6 +1,6 @@
 # Go Backend Standard
 
-Target: **Go 1.23+**. Service lives in `backend/`.
+Target: **Go 1.25+**. Service lives in `backend/`.
 
 ## Layout
 

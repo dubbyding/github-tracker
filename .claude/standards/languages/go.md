@@ -1,6 +1,6 @@
 # Go Language Standard
 
-Editable coding standard for Go in this repo (backend lives in `backend/`, Go 1.23+).
+Editable coding standard for Go in this repo (backend lives in `backend/`, Go 1.25+).
 
 > **Full detail:** [`docs/standards/go-backend.md`](../../docs/standards/go-backend.md). This file is the concise index — the linked doc is authoritative for anything not covered here.
 
