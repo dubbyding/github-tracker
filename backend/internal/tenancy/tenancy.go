@@ -143,6 +143,7 @@ ORDER BY t.name`
 }
 
 // GetMembership returns the user's membership in a tenant, or ErrNoMembership.
+// The returned Membership.Tenant is not populated; use MembershipsForUser for that.
 func (r *Repo) GetMembership(ctx context.Context, userID, tenantID string) (Membership, error) {
 	var m Membership
 	err := r.pool.QueryRow(ctx,

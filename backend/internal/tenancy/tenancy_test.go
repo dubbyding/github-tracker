@@ -66,3 +66,39 @@ func TestUpsertUserAndTenant(t *testing.T) {
 		t.Errorf("expected ErrNoMembership, got %v", err)
 	}
 }
+
+func TestCreateTenantRollsBackWithoutOwner(t *testing.T) {
+	st := storetest.Fresh(t)
+	repo := tenancy.New(st.Pool)
+	ctx := context.Background()
+
+	// Nonexistent owner -> membership FK fails -> whole tx rolls back.
+	if _, err := repo.CreateTenant(ctx, "Ghost", "00000000-0000-0000-0000-000000000000"); err == nil {
+		t.Fatal("expected error creating tenant with nonexistent owner")
+	}
+	var n int
+	if err := st.Pool.QueryRow(ctx, "SELECT count(*) FROM tenants WHERE name = 'Ghost'").Scan(&n); err != nil {
+		t.Fatalf("count tenants: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("orphan tenant left after rollback: %d", n)
+	}
+}
+
+func TestMembershipsForUserEmpty(t *testing.T) {
+	st := storetest.Fresh(t)
+	repo := tenancy.New(st.Pool)
+	ctx := context.Background()
+
+	u, err := repo.UpsertUser(ctx, tenancy.GitHubIdentity{ID: 7, Login: "lonely"})
+	if err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+	ms, err := repo.MembershipsForUser(ctx, u.ID)
+	if err != nil {
+		t.Fatalf("MembershipsForUser: %v", err)
+	}
+	if len(ms) != 0 {
+		t.Errorf("expected no memberships, got %d", len(ms))
+	}
+}
