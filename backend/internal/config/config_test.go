@@ -4,26 +4,35 @@ import "testing"
 
 func TestLoad(t *testing.T) {
 	tests := []struct {
-		name      string
-		env       map[string]string
-		wantErr   bool
-		wantAddr  string
-		wantDB    string
-		wantRedis string
+		name         string
+		env          map[string]string
+		wantErr      bool
+		wantAddr     string
+		wantDB       string
+		wantRedis    string
+		wantRedirect string
+		wantFrontend string
+		wantClientID string
 	}{
 		{
-			name:      "all set",
-			env:       map[string]string{"DATABASE_URL": "postgres://x", "REDIS_URL": "redis://y", "ADDR": ":9000"},
-			wantAddr:  ":9000",
-			wantDB:    "postgres://x",
-			wantRedis: "redis://y",
+			name:         "all set",
+			env:          map[string]string{"DATABASE_URL": "postgres://x", "REDIS_URL": "redis://y", "ADDR": ":9000", "GITHUB_CLIENT_ID": "cid", "GITHUB_CLIENT_SECRET": "sec", "OAUTH_REDIRECT_URL": "http://x/cb", "FRONTEND_URL": "http://fe"},
+			wantAddr:     ":9000",
+			wantDB:       "postgres://x",
+			wantRedis:    "redis://y",
+			wantRedirect: "http://x/cb",
+			wantFrontend: "http://fe",
+			wantClientID: "cid",
 		},
 		{
-			name:      "default addr",
-			env:       map[string]string{"DATABASE_URL": "postgres://x", "REDIS_URL": "redis://y"},
-			wantAddr:  ":8080",
-			wantDB:    "postgres://x",
-			wantRedis: "redis://y",
+			name:         "default addr",
+			env:          map[string]string{"DATABASE_URL": "postgres://x", "REDIS_URL": "redis://y"},
+			wantAddr:     ":8080",
+			wantDB:       "postgres://x",
+			wantRedis:    "redis://y",
+			wantRedirect: "http://localhost:8080/auth/github/callback",
+			wantFrontend: "http://localhost:5173",
+			wantClientID: "",
 		},
 		{
 			name:    "missing database url",
@@ -41,6 +50,10 @@ func TestLoad(t *testing.T) {
 			t.Setenv("DATABASE_URL", "")
 			t.Setenv("REDIS_URL", "")
 			t.Setenv("ADDR", "")
+			t.Setenv("GITHUB_CLIENT_ID", "")
+			t.Setenv("GITHUB_CLIENT_SECRET", "")
+			t.Setenv("OAUTH_REDIRECT_URL", "")
+			t.Setenv("FRONTEND_URL", "")
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
@@ -62,6 +75,15 @@ func TestLoad(t *testing.T) {
 			}
 			if got.RedisURL != tt.wantRedis {
 				t.Errorf("RedisURL = %q, want %q", got.RedisURL, tt.wantRedis)
+			}
+			if got.OAuthRedirectURL != tt.wantRedirect {
+				t.Errorf("OAuthRedirectURL = %q, want %q", got.OAuthRedirectURL, tt.wantRedirect)
+			}
+			if got.FrontendURL != tt.wantFrontend {
+				t.Errorf("FrontendURL = %q, want %q", got.FrontendURL, tt.wantFrontend)
+			}
+			if got.GitHubClientID != tt.wantClientID {
+				t.Errorf("GitHubClientID = %q, want %q", got.GitHubClientID, tt.wantClientID)
 			}
 		})
 	}
