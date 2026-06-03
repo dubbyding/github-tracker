@@ -26,5 +26,40 @@ services:
       timeout: 3s
       retries: 5
 
+  # App services — only started with the "app" profile:
+  #   docker compose --profile app up -d --build
+  # Default `docker compose up -d` brings up infra (postgres + redis) only,
+  # so local dev can run the apps via `make run` / `vite`.
+  backend:
+    profiles: ["app"]
+    build:
+      context: ./backend
+      args:
+        VERSION: dev
+    environment:
+      ADDR: ":8080"
+      # Service-to-service uses the compose network + internal ports.
+      DATABASE_URL: postgres://tracker:tracker@postgres:5432/tracker?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ./frontend
+      args:
+        # Baked at build time; the browser reaches the backend on the host port.
+        VITE_API_BASE_URL: http://localhost:8080
+    ports:
+      - "8081:80"
+    depends_on:
+      - backend
+
 volumes:
   pgdata:

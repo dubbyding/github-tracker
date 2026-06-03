@@ -96,6 +96,17 @@ docker build -t github-tracker-frontend ./frontend --build-arg VITE_API_BASE_URL
 
 The backend image needs `DATABASE_URL` and `REDIS_URL` at runtime.
 
+Or run the whole stack (apps + infra) via compose — the apps live behind an `app` profile:
+
+```bash
+docker compose --profile app up -d --build
+#   backend  -> http://localhost:8080
+#   frontend -> http://localhost:8081
+# Apply migrations once the DB is up: (cd backend && make migrate-up)
+```
+
+Plain `docker compose up -d` (no profile) starts infra only.
+
 ## Roadmap
 
 Vertical-slice phases (each is an independently testable plan under `.vibe/builds/merge-tracker/plans/`):
@@ -111,4 +122,4 @@ Vertical-slice phases (each is an independently testable plan under `.vibe/build
 
 ## License
 
-Private project — license not yet specified.
+[MIT](LICENSE) © 2026 Raj Maharjan.
