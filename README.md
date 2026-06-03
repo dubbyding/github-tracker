@@ -75,6 +75,30 @@ npm --prefix frontend run dev
 
 Copy `backend/.env.example` for the expected environment variables. Never commit real `.env` files.
 
+### GitHub OAuth (required for sign-in)
+
+Sign-in uses GitHub OAuth. Create an OAuth App at <https://github.com/settings/developers> and set the callback URL to `http://localhost:8080/auth/github/callback`, then export:
+
+```bash
+export GITHUB_CLIENT_ID=your_client_id
+export GITHUB_CLIENT_SECRET=your_client_secret
+# Optional — only override if you change ports:
+export OAUTH_REDIRECT_URL=http://localhost:8080/auth/github/callback
+export FRONTEND_URL=http://localhost:5173
+# Production only:
+# export COOKIE_SECURE=true
+```
+
+| Var | Default | Purpose |
+|-----|---------|---------|
+| `GITHUB_CLIENT_ID` | *(required for OAuth)* | OAuth App client ID. |
+| `GITHUB_CLIENT_SECRET` | *(required for OAuth)* | OAuth App client secret. |
+| `OAUTH_REDIRECT_URL` | `http://localhost:8080/auth/github/callback` | Must match the callback registered in GitHub. |
+| `FRONTEND_URL` | `http://localhost:5173` | CORS allowed origin; redirect target after OAuth. |
+| `COOKIE_SECURE` | `false` | Set `true` in production (requires HTTPS). |
+
+Without OAuth credentials the backend starts normally but `/auth/github/login` returns 503.
+
 ## Checks (run before claiming work done)
 
 ```bash
@@ -112,7 +136,7 @@ Plain `docker compose up -d` (no profile) starts infra only.
 Vertical-slice phases (each is an independently testable plan under `.vibe/builds/merge-tracker/plans/`):
 
 1. **Foundation** — Postgres + Redis, config, `/readyz`, migrations ✅
-2. Auth & tenancy — GitHub OAuth sign-in, sessions, tenants + roles
+2. **Auth & tenancy** — GitHub OAuth sign-in, sessions, tenants + roles ✅
 3. Members & invitations — invite by email, role enforcement
 4. GitHub App + repos + projects
 5. Flow config — environment branches + edges (DAG)

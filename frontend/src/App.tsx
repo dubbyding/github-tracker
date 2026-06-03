@@ -1,35 +1,56 @@
 import { useEffect, useState } from 'react';
-import { getHealth, type Health } from './lib/api';
+import { getMe, loginUrl, logout, type Me } from './lib/api';
 
 export default function App() {
-  const [health, setHealth] = useState<Health | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [me, setMe] = useState<Me | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let active = true;
-    getHealth()
-      .then((h) => {
-        if (active) setHealth(h);
-      })
-      .catch((e: unknown) => {
-        if (active) setError(e instanceof Error ? e.message : 'unknown error');
-      });
-    return () => {
-      active = false;
-    };
+    getMe()
+      .then(setMe)
+      .catch(() => setMe(null))
+      .finally(() => setLoading(false));
   }, []);
+
+  if (loading) {
+    return <p>Loading…</p>;
+  }
+
+  if (!me) {
+    return (
+      <main>
+        <h1>github-tracker</h1>
+        <a href={loginUrl()}>Sign in with GitHub</a>
+      </main>
+    );
+  }
 
   return (
     <main>
       <h1>github-tracker</h1>
-      {error && <p role="alert">Backend unreachable: {error}</p>}
-      {health ? (
-        <p>
-          Backend status: <strong>{health.status}</strong> (v{health.version})
-        </p>
+      <p>
+        Signed in as <strong>{me.login}</strong>
+      </p>
+      <h2>Your companies</h2>
+      {me.tenants.length === 0 ? (
+        <p>No companies yet.</p>
       ) : (
-        !error && <p>Checking backend…</p>
+        <ul>
+          {me.tenants.map((t) => (
+            <li key={t.id}>
+              {t.name} — {t.role}
+            </li>
+          ))}
+        </ul>
       )}
+      <button
+        onClick={async () => {
+          await logout();
+          setMe(null);
+        }}
+      >
+        Sign out
+      </button>
     </main>
   );
 }

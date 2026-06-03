@@ -1,6 +1,6 @@
 # Backend Service
 
-> The Go HTTP/JSON API for github-tracker. Phase 2a complete: tenancy persistence (users/tenants/memberships) and Redis-backed sessions added on top of Phase 1 foundations.
+> The Go HTTP/JSON API for github-tracker. Phase 2b complete: GitHub OAuth sign-in, cookie sessions, CORS + security headers, and authenticated `/api/me` + `/api/tenants` endpoints added on top of Phase 2a foundations (tenancy persistence, Redis sessions).
 
 ## Purpose
 
@@ -22,6 +22,8 @@ backend/
   internal/queue/     queue.go — go-redis client (Queue, New, Ping, Close)
   internal/tenancy/   tenancy.go — users/tenants/memberships repository (UpsertUser, CreateTenant, MembershipsForUser, GetMembership)
   internal/session/   session.go — Redis-backed opaque session store (NewStore, Create, UserID, Delete)
+  internal/githubauth/ provider.go — GitHub OAuth provider (exchange code→token, fetch /user + /user/emails)
+  internal/auth/      handlers.go — login, callback, logout HTTP handlers; middleware.go — RequireUser middleware; me.go — GET /api/me; tenants.go — POST /api/tenants
   migrations/         SQL migration files (golang-migrate; 000001_init, 000002_tenancy)
   Makefile            check / fmt / vet / lint / test / run / build / tidy / compose-up / migrate-up
   go.mod              module + Go version + deps
@@ -89,6 +91,26 @@ Repository for the three tenancy entities (backed by Postgres via migration `000
 - `(r *Repo) GetMembership(ctx, userID, tenantID) (Membership, error)` — returns `ErrNoMembership` if absent (`Tenant` not populated).
 - Types: `Role` (`owner`/`admin`/`developer`), `User`, `Tenant`, `Membership`, `GitHubIdentity`; sentinel `ErrNoMembership`.
 
+### `internal/githubauth`
+
+GitHub OAuth provider. Stateless — given credentials, it drives the GitHub OAuth 2.0 exchange.
+
+- `New(clientID, clientSecret, redirectURL string) *Provider` — constructor.
+- `AuthURL(state string) string` — builds the GitHub authorization URL with `repo` + `user:email` scopes.
+- `Exchange(ctx, code string) (GitHubUser, error)` — exchanges the code for a token, then calls `GET /user` and `GET /user/emails` to populate `GitHubUser{ID, Login, Name, Email, AvatarURL}`.
+
+### `internal/auth`
+
+HTTP handlers and middleware for the auth flow and authenticated API routes.
+
+- `NewHandlers(provider, tenancyRepo, sessionStore, frontendURL string, cookieSecure bool) *Handlers`
+- `(h *Handlers) LoginHandler() http.HandlerFunc` — sets `ght_oauth_state` cookie; redirects to GitHub.
+- `(h *Handlers) CallbackHandler() http.HandlerFunc` — validates state, exchanges code, upserts user, creates session, sets `ght_session` cookie, redirects to `frontendURL`.
+- `(h *Handlers) LogoutHandler() http.HandlerFunc` — deletes session from Redis, clears cookie (204).
+- `(h *Handlers) MeHandler() http.HandlerFunc` — requires auth; returns `{id,login,name,email,avatarUrl,tenants}`.
+- `(h *Handlers) CreateTenantHandler() http.HandlerFunc` — requires auth; validates name (non-empty, ≤120 chars); calls `tenancy.CreateTenant`; returns 201 `{id,name,role}`.
+- `RequireUser(next http.Handler) http.Handler` — middleware; reads `ght_session` cookie, resolves `userID` from Redis; writes user ID into context; returns 401 if absent/invalid.
+
 ### `internal/session`
 
 Redis-backed opaque session store. Sessions are **not** in Postgres.
@@ -113,6 +135,11 @@ Test helper for DB integration tests.
 |--------|------|-------------|
 | `GET` | `/healthz` | Liveness. Always 200 `{"status":"ok","version":"<v>"}`. |
 | `GET` | `/readyz` | Readiness. Runs `db` + `redis` checks. 200 when all ok; 503 if any fail. Body: `{"status":"ok|degraded","checks":{"db":"ok|<err>","redis":"ok|<err>"}}`. |
+| `GET` | `/auth/github/login` | Starts GitHub OAuth; sets `ght_oauth_state` cookie; 302→GitHub. 503 if not configured. |
+| `GET` | `/auth/github/callback` | Validates state, exchanges code, upserts user, sets `ght_session` cookie, 302→`FRONTEND_URL`. |
+| `POST` | `/auth/logout` | Deletes session; clears cookie; 204. |
+| `GET` | `/api/me` | Auth required. Returns `{id,login,name,email,avatarUrl,tenants:[{id,name,role}]}`. 401 if unauthed. |
+| `POST` | `/api/tenants` | Auth required. Body `{name}`. Creates tenant + owner membership. 201 `{id,name,role}`. 400/401. |
 
 ## Configuration / environment
 
@@ -121,6 +148,11 @@ Test helper for DB integration tests.
 | `DATABASE_URL` | *(required)* | Postgres DSN (e.g. `postgres://user:pass@localhost:5432/db`). |
 | `REDIS_URL` | *(required)* | Redis URL (e.g. `redis://localhost:6380/0`). |
 | `ADDR` | `:8080` | Listen address. |
+| `GITHUB_CLIENT_ID` | *(required for OAuth)* | GitHub OAuth App client ID. |
+| `GITHUB_CLIENT_SECRET` | *(required for OAuth)* | GitHub OAuth App client secret. |
+| `OAUTH_REDIRECT_URL` | `http://localhost:8080/auth/github/callback` | Must match the callback URL registered in the GitHub OAuth App. |
+| `FRONTEND_URL` | `http://localhost:5173` | After OAuth callback, the user is redirected here. Also used as the CORS allowed origin. |
+| `COOKIE_SECURE` | `false` | Set `true` in production so session cookies are `Secure`. |
 | `main.version` (build-time ldflag) | `dev` | Reported in `/healthz`. |
 
 Server fails fast on startup if `DATABASE_URL` or `REDIS_URL` are missing or if
@@ -184,7 +216,7 @@ dev database, as `storetest.Fresh` drops and recreates the `public` schema.
 
 ## Risks / gotchas
 
-- **No auth** on any route yet. Add authn/authz before exposing non-public data.
+- **Auth via cookie session** — `/api/me` and `/api/tenants` require a valid `ght_session` cookie (set by the OAuth callback). GitHub OAuth App credentials (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) must be configured for sign-in to work. Without them the login endpoint returns 503.
 - **Config required at startup** — the server will not start without valid `DATABASE_URL`
   and `REDIS_URL`. In local dev, run `make compose-up` first.
 - **Adding a route:** define the handler in an `internal/` package, then register

@@ -1,33 +1,31 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import App from './App';
+import * as api from './lib/api';
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-test('renders backend health once loaded', async () => {
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    new Response(JSON.stringify({ status: 'ok', version: '1.0.0' }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    }),
-  );
-
-  render(<App />);
-
-  await waitFor(() => {
-    expect(screen.getByText(/ok/i)).toBeInTheDocument();
+describe('App', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(api, 'loginUrl').mockReturnValue('http://api.test/auth/github/login');
   });
-  expect(screen.getByText(/v1\.0\.0/)).toBeInTheDocument();
-});
 
-test('shows an alert when the backend is unreachable', async () => {
-  vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));
+  it('shows sign-in when not authenticated', async () => {
+    vi.spyOn(api, 'getMe').mockRejectedValue(new Error('401'));
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Sign in with GitHub')).toBeInTheDocument());
+  });
 
-  render(<App />);
-
-  await waitFor(() => {
-    expect(screen.getByRole('alert')).toHaveTextContent(/network down/i);
+  it('shows the user and tenants when authenticated', async () => {
+    vi.spyOn(api, 'getMe').mockResolvedValue({
+      id: 'u1',
+      login: 'octocat',
+      name: 'Octo',
+      email: 'o@x.com',
+      avatarUrl: '',
+      tenants: [{ id: 't1', name: 'Acme', role: 'owner' }],
+    });
+    render(<App />);
+    await waitFor(() => expect(screen.getByText(/Signed in as/)).toBeInTheDocument());
+    expect(screen.getByText(/Acme/)).toBeInTheDocument();
   });
 });
