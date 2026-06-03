@@ -52,8 +52,9 @@ services:
 
   redis:
     image: redis:7
+    # Host port 6380 avoids colliding with other local redis on 6379.
     ports:
-      - "6379:6379"
+      - "6380:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -70,7 +71,7 @@ volumes:
 # Postgres (local docker-compose default)
 DATABASE_URL=postgres://tracker:tracker@localhost:5432/tracker?sslmode=disable
 # Redis (local docker-compose default)
-REDIS_URL=redis://localhost:6379/0
+REDIS_URL=redis://localhost:6380/0
 ```
 
 - [ ] **Step 3: Start infra and verify**
@@ -701,7 +702,7 @@ Run:
 ```bash
 cd backend
 export DATABASE_URL="postgres://tracker:tracker@localhost:5432/tracker?sslmode=disable"
-export REDIS_URL="redis://localhost:6379/0"
+export REDIS_URL="redis://localhost:6380/0"
 go run ./cmd/server &
 sleep 1
 curl -s localhost:8080/healthz; echo
