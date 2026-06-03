@@ -80,3 +80,39 @@ func TestExchangeFetchesEmailWhenMissing(t *testing.T) {
 		t.Errorf("Email = %q, want primary@x.com", id.Email)
 	}
 }
+
+func TestExchangeTokenError(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := New("cid", "secret", "http://localhost:8080/cb",
+		WithEndpoint(srv.URL+"/auth", srv.URL+"/login/oauth/access_token", srv.URL))
+
+	if _, err := p.Exchange(context.Background(), "c"); err == nil {
+		t.Fatal("expected error on failed token exchange, got nil")
+	}
+}
+
+func TestExchangeUserAPIError(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "tok", "token_type": "bearer"})
+	})
+	mux.HandleFunc("/user", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := New("cid", "secret", "http://localhost:8080/cb",
+		WithEndpoint(srv.URL+"/auth", srv.URL+"/login/oauth/access_token", srv.URL))
+
+	if _, err := p.Exchange(context.Background(), "c"); err == nil {
+		t.Fatal("expected error when /user returns non-200, got nil")
+	}
+}
