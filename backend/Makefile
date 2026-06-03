@@ -1,4 +1,4 @@
-.PHONY: check fmt vet lint test run build tidy
+.PHONY: check fmt vet lint test run build tidy compose-up compose-down migrate-up migrate-down
 
 # Run before claiming a task done.
 check: fmt vet lint test
@@ -23,3 +23,15 @@ build:
 
 tidy:
 	go mod tidy
+
+compose-up:
+	docker compose -f ../docker-compose.yml up -d
+
+compose-down:
+	docker compose -f ../docker-compose.yml down
+
+migrate-up:
+	migrate -path migrations -database "$(DATABASE_URL)" up
+
+migrate-down:
+	migrate -path migrations -database "$(DATABASE_URL)" down 1
