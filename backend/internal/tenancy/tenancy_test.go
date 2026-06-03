@@ -102,3 +102,26 @@ func TestMembershipsForUserEmpty(t *testing.T) {
 		t.Errorf("expected no memberships, got %d", len(ms))
 	}
 }
+
+func TestGetUser(t *testing.T) {
+	st := storetest.Fresh(t)
+	repo := tenancy.New(st.Pool)
+	ctx := context.Background()
+
+	created, err := repo.UpsertUser(ctx, tenancy.GitHubIdentity{ID: 99, Login: "neo", Name: "Neo"})
+	if err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+
+	got, err := repo.GetUser(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("GetUser: %v", err)
+	}
+	if got.ID != created.ID || got.Login != "neo" || got.GitHubUserID != 99 {
+		t.Errorf("unexpected user: %+v", got)
+	}
+
+	if _, err := repo.GetUser(ctx, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, tenancy.ErrUserNotFound) {
+		t.Errorf("expected ErrUserNotFound, got %v", err)
+	}
+}

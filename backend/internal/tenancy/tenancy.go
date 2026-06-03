@@ -57,6 +57,9 @@ type GitHubIdentity struct {
 // ErrNoMembership is returned when a user has no membership in a tenant.
 var ErrNoMembership = errors.New("tenancy: no membership")
 
+// ErrUserNotFound is returned when no user matches an id.
+var ErrUserNotFound = errors.New("tenancy: user not found")
+
 // Repo is the tenancy data access layer.
 type Repo struct {
 	pool *pgxpool.Pool
@@ -82,6 +85,21 @@ RETURNING id, github_user_id, login, name, email, avatar_url`
 		Scan(&u.ID, &u.GitHubUserID, &u.Login, &u.Name, &u.Email, &u.AvatarURL)
 	if err != nil {
 		return User{}, fmt.Errorf("tenancy: upsert user: %w", err)
+	}
+	return u, nil
+}
+
+// GetUser returns a user by id, or ErrUserNotFound.
+func (r *Repo) GetUser(ctx context.Context, id string) (User, error) {
+	const q = `SELECT id, github_user_id, login, name, email, avatar_url FROM app_users WHERE id = $1`
+	var u User
+	err := r.pool.QueryRow(ctx, q, id).
+		Scan(&u.ID, &u.GitHubUserID, &u.Login, &u.Name, &u.Email, &u.AvatarURL)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrUserNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("tenancy: get user: %w", err)
 	}
 	return u, nil
 }
