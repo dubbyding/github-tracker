@@ -20,8 +20,8 @@ backend/
   internal/store/     store.go — pgx Postgres connection pool (Store, New, Ping, Close)
   internal/store/storetest/  storetest.go — drops+recreates public schema, applies all migrations; Fresh() for DB integration tests
   internal/queue/     queue.go — go-redis client (Queue, New, Ping, Close)
-  internal/tenancy/   tenancy.go — users/tenants/memberships repository (UpsertUser, UpsertTenant, AddMember, MembershipsForUser)
-  internal/session/   session.go — Redis-backed opaque session store (NewStore, Create, Get, Delete)
+  internal/tenancy/   tenancy.go — users/tenants/memberships repository (UpsertUser, CreateTenant, MembershipsForUser, GetMembership)
+  internal/session/   session.go — Redis-backed opaque session store (NewStore, Create, UserID, Delete)
   migrations/         SQL migration files (golang-migrate; 000001_init, 000002_tenancy)
   Makefile            check / fmt / vet / lint / test / run / build / tidy / compose-up / migrate-up
   go.mod              module + Go version + deps
@@ -82,11 +82,12 @@ Bootstraps and runs the server:
 
 Repository for the three tenancy entities (backed by Postgres via migration `000002_tenancy`):
 
-- `UpsertUser(ctx, pool, User) (*User, error)` — inserts or updates an `app_users` row on `github_user_id` conflict.
-- `UpsertTenant(ctx, pool, Tenant) (*Tenant, error)` — inserts or updates a `tenants` row on `github_installation_id` conflict.
-- `AddMember(ctx, pool, userID, tenantID, Role) error` — inserts a `memberships` row; no-ops on conflict.
-- `MembershipsForUser(ctx, pool, userID) ([]Membership, error)` — returns all tenants + roles for a user.
-- Types: `Role` (`owner`/`admin`/`developer`), `User`, `Tenant`, `Membership`.
+- `New(pool) *Repo` — constructor over a `*pgxpool.Pool`.
+- `(r *Repo) UpsertUser(ctx, GitHubIdentity) (User, error)` — inserts/updates an `app_users` row on `github_user_id` conflict.
+- `(r *Repo) CreateTenant(ctx, name, ownerUserID) (Tenant, error)` — creates a tenant and its owner membership **atomically** in one tx.
+- `(r *Repo) MembershipsForUser(ctx, userID) ([]Membership, error)` — memberships with tenant details (`Tenant` populated).
+- `(r *Repo) GetMembership(ctx, userID, tenantID) (Membership, error)` — returns `ErrNoMembership` if absent (`Tenant` not populated).
+- Types: `Role` (`owner`/`admin`/`developer`), `User`, `Tenant`, `Membership`, `GitHubIdentity`; sentinel `ErrNoMembership`.
 
 ### `internal/session`
 
@@ -95,7 +96,7 @@ Redis-backed opaque session store. Sessions are **not** in Postgres.
 - `type Store struct` — holds a `*redis.Client` and a TTL.
 - `NewStore(client, ttl) *Store` — constructor.
 - `Create(ctx, userID) (sessionID string, error)` — generates a random opaque ID, stores `session:<id> → userID` with the configured TTL.
-- `Get(ctx, sessionID) (userID string, error)` — retrieves user id; returns `ErrNotFound` if absent/expired.
+- `UserID(ctx, sessionID) (userID string, error)` — retrieves user id; returns `ErrNotFound` if absent/expired.
 - `Delete(ctx, sessionID) error` — removes the session key (logout).
 - Key format: `session:<base64url-random-id>`
 
